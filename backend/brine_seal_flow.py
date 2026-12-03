@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+import sqlite3
 from typing import Any, Dict, List, Optional
 
 from backend.identity import OperatorProfile
@@ -12,6 +13,14 @@ from backend.store import SaltbrineStore
 
 def _gen_seal_code() -> str:
     return "SEAL-" + secrets.token_hex(4).upper()
+
+
+def _gen_chit_code() -> str:
+    return "REJECT-" + secrets.token_hex(4).upper()
+
+
+def _gen_plate_code() -> str:
+    return "PLATE-" + secrets.token_hex(4).upper()
 
 
 class BrineSealFlow(StoreBindingMixin):
@@ -103,3 +112,90 @@ class BrineSealFlow(StoreBindingMixin):
             {"reason": reason},
         )
         return self.get_seal(seal_id) or {}
+
+    # ---- saltbrine-09：封存卤度快照与堆坨正式入库同事务绑定 ----
+
+    def bind_snapshot_to_mound(
+        self,
+        conn: sqlite3.Connection,
+        cert_id: int,
+    ) -> Dict[str, Any]:
+        """在堆坨入库事务内绑定封存快照；缺快照抛 SEAL_SNAPSHOT_MISSING，整笔回滚。
+
+        只认真封存号（sb_brine_seal.id / seal_code），蒸发采集旁证号不得作为主键。
+        """
+        row = conn.execute(
+            """
+            SELECT s.id AS seal_id, s.seal_code, s.status
+            FROM sb_crystal_grade g
+            JOIN sb_brine_seal s ON s.id = g.brine_seal_id
+            WHERE g.id = ? AND g.voided = 0
+            """,
+            (cert_id,),
+        ).fetchone()
+        seal = dict(row) if row else None
+        if not seal or seal["status"] != "sealed":
+            raise PolicyViolation(
+                "SEAL_SNAPSHOT_MISSING",
+                "缺封存卤度快照，禁止堆坨正式入库；入库意图仅进影子匣并打印拒条",
+            )
+        return seal
+
+    def verify_rubbing(self, conn: sqlite3.Connection, seal_id: int, rubbing_code: str) -> None:
+        """鹿皮巾擦垛印须与封存批号拓印同窗：拓印缺失或不符即拒，辊压闸保持关闭。"""
+        if not rubbing_code:
+            raise PolicyViolation("SEAL_RUBBING_MISSING", "无封存批号拓印不得辊压")
+        row = conn.execute(
+            "SELECT seal_code FROM sb_brine_seal WHERE id=?",
+            (seal_id,),
+        ).fetchone()
+        if not row or row["seal_code"] != rubbing_code:
+            raise PolicyViolation(
+                "SEAL_RUBBING_MISMATCH",
+                "封存批号拓印与快照不符，禁止借用邻垛拓印",
+            )
+
+    def print_reject_chit(
+        self,
+        actor: OperatorProfile,
+        cert_id: int,
+        yard_slot: str,
+        violation: PolicyViolation,
+    ) -> Dict[str, Any]:
+        """缺快照（或缺联检）入库意图落影子匣时同步打印拒条。"""
+        chit_code = _gen_chit_code()
+        printed_at = self.store.now_iso()
+        cid = self.store.execute(
+            """
+            INSERT INTO sb_reject_chit(
+                chit_code, grade_cert_id, yard_slot, reason_code, reason_message,
+                printed_at, actor
+            ) VALUES (?,?,?,?,?,?,?)
+            """,
+            (
+                chit_code,
+                cert_id,
+                yard_slot,
+                violation.code,
+                violation.message,
+                printed_at,
+                actor.username,
+            ),
+        )
+        self.store.audit(
+            "print_reject_chit",
+            "reject_chit",
+            cid,
+            actor.username,
+            {"chit_code": chit_code, "reason": violation.code},
+        )
+        return self.store.fetch_one("SELECT * FROM sb_reject_chit WHERE id=?", (cid,)) or {}
+
+    def list_reject_chits(self, limit: int = 60) -> List[Dict[str, Any]]:
+        return self.store.fetch_all(
+            "SELECT * FROM sb_reject_chit ORDER BY id DESC LIMIT ?",
+            (limit,),
+        )
+
+    def new_plate_code(self) -> str:
+        return _gen_plate_code()

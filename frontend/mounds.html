@@ -10,8 +10,17 @@
     <div id="sb-topbar-mount"></div>
     <main class="sb-main">
       <h1 class="sb-page-title">堆坨入库</h1>
-      <p class="sb-subtitle">合格正式分级证濡盐入垛，生成可发运余盐账本。</p>
+      <p class="sb-subtitle">
+        <span class="sb-badge sb-badge-warn">不变量</span>
+        堆坨正式入库与封存卤度快照同事务；缺快照或缺联检只进影子匣并打印拒条，
+        联检灯色与盐田首页同源。
+      </p>
       <div id="sb-mound-alert" class="sb-alert sb-hidden"></div>
+
+      <h2 style="font-size:1.05rem;color:var(--sb-ocean)">联检灯盘（同源裁决）</h2>
+      <div id="sb-joint-lamp" class="sb-lamp-panel" aria-live="polite"></div>
+
+      <h2 style="font-size:1.05rem;color:var(--sb-ocean);margin-top:1.5rem">正式堆坨台账</h2>
       <div class="sb-table-wrap">
         <table class="sb-table">
           <thead>
@@ -19,6 +28,7 @@
               <th>坨号</th>
               <th>垛位</th>
               <th>分级证</th>
+              <th>封存批号拓印</th>
               <th>入库吨</th>
               <th>余盐</th>
             </tr>
@@ -26,8 +36,53 @@
           <tbody id="sb-mound-tbody"></tbody>
         </table>
       </div>
+
+      <h2 style="font-size:1.05rem;color:var(--sb-ocean);margin-top:1.5rem">影子匣（被拒入库意图）</h2>
+      <div class="sb-table-wrap">
+        <table class="sb-table">
+          <thead>
+            <tr>
+              <th>草案坨号</th>
+              <th>垛位</th>
+              <th>分级证ID</th>
+              <th>吨数</th>
+              <th>拒因</th>
+            </tr>
+          </thead>
+          <tbody id="sb-shadow-tbody"></tbody>
+        </table>
+      </div>
+
+      <h2 style="font-size:1.05rem;color:var(--sb-ocean);margin-top:1.5rem">拒条</h2>
+      <div class="sb-table-wrap">
+        <table class="sb-table">
+          <thead>
+            <tr>
+              <th>拒条号</th>
+              <th>分级证ID</th>
+              <th>垛位</th>
+              <th>拒因码</th>
+              <th>打印时刻</th>
+            </tr>
+          </thead>
+          <tbody id="sb-chit-tbody"></tbody>
+        </table>
+      </div>
+
+      <form id="sb-joint-check-form" class="sb-form" style="margin-top:1.25rem">
+        <h3 style="margin:0;color:var(--sb-ocean)">登记联检牌（铜铃三响 · 班长签收 · 新漆干燥 · 歇日联检章）</h3>
+        <div class="sb-field"><label>分级证ID</label><input name="grade_cert_id" type="number" required /></div>
+        <div class="sb-field"><label>垛位（雨棚临垛须另挂牌）</label><input name="yard_slot" placeholder="YK-雨棚-临B" required /></div>
+        <div class="sb-field"><label>铜铃响数（须满三下）</label><input name="bell_rings" type="number" min="0" max="3" value="3" required /></div>
+        <div class="sb-field"><label>班长背面签收</label><input name="foreman_signoff" placeholder="班长·关堰" required /></div>
+        <div class="sb-field"><label><input type="checkbox" name="paint_dried" /> 新漆垛号已干燥</label></div>
+        <div class="sb-field"><label><input type="checkbox" name="plan_chop" /> 计划单已盖联检章</label></div>
+        <div class="sb-field"><label><input type="checkbox" name="rest_day" /> 歇日入库</label></div>
+        <button type="submit" class="sb-btn">登记联检</button>
+      </form>
+
       <form id="sb-mound-form" class="sb-form" style="margin-top:1.25rem">
-        <h3 style="margin:0;color:var(--sb-ocean)">新堆坨</h3>
+        <h3 style="margin:0;color:var(--sb-ocean)">新堆坨（辊压扫码）</h3>
         <div class="sb-field"><label>分级证ID</label><input name="grade_cert_id" type="number" required /></div>
         <div class="sb-field"><label>垛位</label><input name="yard_slot" placeholder="YK-西垛-02" required /></div>
         <div class="sb-field"><label>堆坨吨数</label><input name="stacked_ton" type="number" step="0.1" required /></div>

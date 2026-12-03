@@ -114,6 +114,24 @@ class MoundBody(BaseModel):
     grade_cert_id: int
     yard_slot: str
     stacked_ton: float
+    evap_reading_id: Optional[int] = None
+
+
+class JointCheckBody(BaseModel):
+    grade_cert_id: int
+    yard_slot: str
+    bell_rings: int = 0
+    foreman_signoff: str = ""
+    paint_dried: bool = False
+    plan_chop: bool = False
+    rest_day: bool = False
+    borrow_plate_code: str = ""
+    borrow_seal_code: str = ""
+
+
+class ScannerUnlockBody(BaseModel):
+    grade_cert_id: int
+    reason: str = ""
 
 
 class ShipBody(BaseModel):
@@ -200,6 +218,7 @@ def dashboard_summary(_: SessionTicket = Depends(require_reader)) -> Dict[str, A
         "yards": yards,
         "recent_shipments": recent_ships,
         "active_locks": locks,
+        "joint_lamps": mound_flow.joint_lamps(),
     }
 
 
@@ -324,6 +343,59 @@ def mound_stack(body: MoundBody, ticket: SessionTicket = Depends(require_writer)
             body.yard_slot,
             body.stacked_ton,
         )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.get("/api/mound/shadow")
+def mound_shadow(_: SessionTicket = Depends(require_reader)):
+    return {"items": mound_flow.list_shadow()}
+
+
+@app.get("/api/mound/reject-chits")
+def mound_reject_chits(_: SessionTicket = Depends(require_reader)):
+    return {"items": mound_flow.list_reject_chits()}
+
+
+@app.get("/api/mound/joint-lamps")
+def mound_joint_lamps(_: SessionTicket = Depends(require_reader)):
+    return {"items": mound_flow.joint_lamps()}
+
+
+@app.post("/api/mound/joint-check/register")
+def mound_joint_check_register(body: JointCheckBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = mound_flow.register_joint_check(
+            ticket.operator,
+            body.grade_cert_id,
+            body.yard_slot,
+            body.bell_rings,
+            body.foreman_signoff,
+            body.paint_dried,
+            body.plan_chop,
+            body.rest_day,
+            body.borrow_plate_code,
+            body.borrow_seal_code,
+        )
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.post("/api/mound/shadow/{draft_id}/promote")
+def mound_shadow_promote(draft_id: int, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = mound_flow.promote_shadow(ticket.operator, draft_id)
+    except PolicyViolation as e:
+        raise policy_to_http(e) from e
+    return {"item": row}
+
+
+@app.post("/api/mound/scanner/force-unlock")
+def mound_scanner_force_unlock(body: ScannerUnlockBody, ticket: SessionTicket = Depends(require_writer)):
+    try:
+        row = mound_flow.force_unlock_scanner(ticket.operator, body.grade_cert_id, body.reason)
     except PolicyViolation as e:
         raise policy_to_http(e) from e
     return {"item": row}

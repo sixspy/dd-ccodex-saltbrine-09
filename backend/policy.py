@@ -9,6 +9,7 @@ from backend.store import SaltbrineStore
 GRADE_MOISTURE_CAP = 0.35
 MIN_BRIX_FOR_SEAL = 18.0
 MIN_STACK_TON = 0.5
+JOINT_BELL_REQUIRED_RINGS = 3
 
 
 class PolicyViolation(Exception):
@@ -107,3 +108,59 @@ class BrinePolicy(StoreBindingMixin):
             raise PolicyViolation("TIDE_LINK", "关联纳潮账不存在")
         if not pool_code.startswith(tide["pond_code"][:2]):
             raise PolicyViolation("TIDE_LINK", "蒸发池编码与纳潮池区段不匹配")
+
+    # ---- saltbrine-09：堆坨入库缺封存卤度联检（甲/乙口径共用裁决）----
+
+    def assert_sealed_snapshot_for_mound(self, cert_id: int) -> Dict[str, Any]:
+        """堆坨正式入库前，分级证必须绑定一张 sealed 封存快照；拒绝任何开关放行。"""
+        cert = self.store.fetch_one(
+            "SELECT id, brine_seal_id FROM sb_crystal_grade WHERE id=? AND voided=0",
+            (cert_id,),
+        )
+        if not cert:
+            raise PolicyViolation("CERT_MISSING", "分级证不存在")
+        seal = self.store.fetch_one(
+            "SELECT id, seal_code, status FROM sb_brine_seal WHERE id=?",
+            (cert["brine_seal_id"],),
+        )
+        if not seal or seal["status"] != "sealed":
+            raise PolicyViolation(
+                "SEAL_SNAPSHOT_MISSING",
+                "缺封存卤度快照，禁止堆坨正式入库；入库意图仅进影子匣并打印拒条",
+            )
+        return seal
+
+    def latest_joint_check(self, cert_id: int) -> Optional[Dict[str, Any]]:
+        return self.store.fetch_one(
+            "SELECT * FROM sb_joint_check WHERE grade_cert_id=? ORDER BY id DESC LIMIT 1",
+            (cert_id,),
+        )
+
+    def evaluate_joint_check(self, check: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """联检灯裁决：灯色、铜铃、扫码枪、门禁同源计算，禁止单点假绿。"""
+        reasons = []
+        if not check:
+            return {
+                "lamp": "red",
+                "bell_rings": 0,
+                "scanner_locked": True,
+                "gate_open": False,
+                "reasons": ["JOINT_CHECK_MISSING"],
+            }
+        bell_ok = int(check["bell_rings"]) >= JOINT_BELL_REQUIRED_RINGS
+        if not bell_ok:
+            reasons.append("JOINT_BELL_NOT_READY")
+        if not check["foreman_signoff"]:
+            reasons.append("FOREMAN_SIGNOFF_MISSING")
+        if not check["paint_dried"]:
+            reasons.append("PAINT_NOT_DRIED")
+        if check["rest_day"] and not check["plan_chop"]:
+            reasons.append("REST_DAY_PLAN_CHOP_MISSING")
+        lamp = "green" if not reasons else "red"
+        return {
+            "lamp": lamp,
+            "bell_rings": int(check["bell_rings"]),
+            "scanner_locked": not bell_ok,
+            "gate_open": bell_ok,
+            "reasons": reasons,
+        }

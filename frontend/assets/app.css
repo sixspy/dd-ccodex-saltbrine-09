@@ -318,3 +318,56 @@ table.sb-table {
   color: var(--sb-muted);
   margin-top: 1.5rem;
 }
+
+/* 联检灯盘：盐田首页与堆坨页同源同色 */
+.sb-lamp-panel {
+  display: grid;
+  gap: 0.5rem;
+  background: var(--sb-salt-white);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--sb-radius);
+  padding: 0.75rem 1rem;
+  box-shadow: 0 2px 8px var(--sb-shadow);
+  margin-bottom: 1.25rem;
+}
+
+.sb-lamp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.88rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid #efe7da;
+}
+
+.sb-lamp {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.sb-lamp-green {
+  color: #1e7d3a;
+  text-shadow: 0 0 6px rgba(30, 125, 58, 0.45);
+}
+
+.sb-lamp-red {
+  color: var(--sb-coral);
+  text-shadow: 0 0 6px rgba(196, 92, 62, 0.45);
+}
+
+.sb-lamp-cert {
+  font-weight: 700;
+  color: var(--sb-ocean);
+}
+
+.sb-lamp-rubbing,
+.sb-lamp-meta {
+  color: var(--sb-muted);
+}
+
+.sb-lamp-reason {
+  margin-left: auto;
+  color: var(--sb-coral);
+  font-size: 0.82rem;
+}

@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _THREAD_LOCAL = threading.local()
 
 DEFAULT_DB_ENV = "SALTBRINE_DB"
@@ -56,10 +56,14 @@ class SaltbrineStore:
         return _THREAD_LOCAL.conn
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, immediate: bool = False):
         conn = self.connection()
         with self._lock:
             try:
+                if immediate:
+                    # 立即获取写锁（BEGIN IMMEDIATE），把并发写事务真正串行化，
+                    # 供堆坨联检卡位/影子升正等争用路径使用。
+                    conn.execute("BEGIN IMMEDIATE")
                 yield conn
                 conn.commit()
             except Exception:
@@ -196,6 +200,69 @@ class SaltbrineStore:
                     detail_json TEXT NOT NULL,
                     logged_at TEXT NOT NULL
                 );
+                """
+            )
+        if from_ver < 4:
+            mound_cols = [r[1] for r in conn.execute("PRAGMA table_info(sb_salt_mound)").fetchall()]
+            if "mound_status" not in mound_cols:
+                conn.execute(
+                    "ALTER TABLE sb_salt_mound ADD COLUMN mound_status TEXT NOT NULL DEFAULT 'formal'"
+                )
+            if "seal_snapshot_id" not in mound_cols:
+                conn.execute(
+                    "ALTER TABLE sb_salt_mound ADD COLUMN seal_snapshot_id INTEGER"
+                )
+            if "seal_rubbing_code" not in mound_cols:
+                conn.execute(
+                    "ALTER TABLE sb_salt_mound ADD COLUMN seal_rubbing_code TEXT NOT NULL DEFAULT ''"
+                )
+            if "joint_check_id" not in mound_cols:
+                conn.execute(
+                    "ALTER TABLE sb_salt_mound ADD COLUMN joint_check_id INTEGER"
+                )
+            if "reject_reason" not in mound_cols:
+                conn.execute(
+                    "ALTER TABLE sb_salt_mound ADD COLUMN reject_reason TEXT NOT NULL DEFAULT ''"
+                )
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sb_joint_check (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    plate_code TEXT NOT NULL UNIQUE,
+                    grade_cert_id INTEGER NOT NULL,
+                    yard_slot TEXT NOT NULL,
+                    bell_rings INTEGER NOT NULL DEFAULT 0,
+                    foreman_signoff TEXT NOT NULL DEFAULT '',
+                    foreman_signed_at TEXT NOT NULL DEFAULT '',
+                    paint_dried INTEGER NOT NULL DEFAULT 0,
+                    plan_chop INTEGER NOT NULL DEFAULT 0,
+                    rest_day INTEGER NOT NULL DEFAULT 0,
+                    seal_rubbing_code TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    inspector TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sb_reject_chit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chit_code TEXT NOT NULL UNIQUE,
+                    grade_cert_id INTEGER NOT NULL,
+                    yard_slot TEXT NOT NULL,
+                    reason_code TEXT NOT NULL,
+                    reason_message TEXT NOT NULL,
+                    printed_at TEXT NOT NULL,
+                    actor TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sb_scanner_audit (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    grade_cert_id INTEGER,
+                    action TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    logged_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS ux_formal_mound_cert
+                    ON sb_salt_mound(grade_cert_id) WHERE mound_status='formal';
+                CREATE INDEX IF NOT EXISTS idx_joint_check_cert ON sb_joint_check(grade_cert_id);
+                CREATE INDEX IF NOT EXISTS idx_reject_chit_cert ON sb_reject_chit(grade_cert_id);
                 """
             )
         conn.execute(

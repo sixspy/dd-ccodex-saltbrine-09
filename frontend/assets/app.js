@@ -125,8 +125,43 @@
 
   function formatTon(v) {
     const n = Number(v);
-    if (Number.isNaN(n)) return "—";
+    if (Number.isNaN(v)) return "—";
     return n.toFixed(2) + " 吨";
+  }
+
+  async function fetchJointLamps() {
+    // 盐田首页与堆坨页共用同一灯源，禁止各自判色（串色即红）。
+    const res = await api("/api/mound/joint-lamps");
+    return res.items || [];
+  }
+
+  function lampClass(lamp) {
+    return lamp === "green" ? "sb-lamp sb-lamp-green" : "sb-lamp sb-lamp-red";
+  }
+
+  function renderJointLampPanel(elId, lamps) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (!lamps.length) {
+      el.innerHTML = '<p class="sb-footnote">暂无可裁决分级证</p>';
+      return;
+    }
+    el.innerHTML = lamps
+      .map(function (row) {
+        const reasons = (row.reasons || []).join("、") || "联检通过";
+        return (
+          '<div class="sb-lamp-row">' +
+          '<span class="' + lampClass(row.lamp) + '">●</span>' +
+          '<span class="sb-lamp-cert">分级证#' + row.grade_cert_id + "</span>" +
+          '<span class="sb-lamp-rubbing">拓印:' + (row.seal_rubbing_code || "缺") + "</span>" +
+          '<span class="sb-lamp-meta">铜铃' + row.bell_rings + "响 · " +
+          (row.scanner_locked ? "扫码枪锁死" : "扫码枪解锁") + " · " +
+          (row.gate_open ? "门禁放行" : "门禁关闭") + "</span>" +
+          '<span class="sb-lamp-reason">' + reasons + "</span>" +
+          "</div>"
+        );
+      })
+      .join("");
   }
 
   function renderTable(tbodyId, rows, columns) {
@@ -161,6 +196,7 @@
     document.getElementById("sb-stat-unsealed").textContent = data.unsealed_evap_count || 0;
     document.getElementById("sb-stat-yards").textContent = (data.yards || []).length;
     document.getElementById("sb-stat-ships").textContent = (data.recent_shipments || []).length;
+    renderJointLampPanel("sb-joint-lamp", data.joint_lamps || []);
     renderTable("sb-ship-tbody", data.recent_shipments, [
       { key: "ship_code" },
       { key: "consignee" },
@@ -379,11 +415,60 @@
       { key: "mound_code" },
       { key: "yard_slot" },
       { key: "cert_code" },
+      { key: "seal_rubbing_code" },
       { key: "stacked_ton", format: formatTon },
       { key: "remain_ton", format: formatTon },
     ]);
-    const form = document.getElementById("sb-mound-form");
+
+    const lamps = await fetchJointLamps();
+    renderJointLampPanel("sb-joint-lamp", lamps);
+
+    const shadow = await api("/api/mound/shadow");
+    renderTable("sb-shadow-tbody", shadow.items, [
+      { key: "mound_code" },
+      { key: "yard_slot" },
+      { key: "grade_cert_id" },
+      { key: "stacked_ton", format: formatTon },
+      { key: "reject_reason" },
+    ]);
+
+    const chits = await api("/api/mound/reject-chits");
+    renderTable("sb-chit-tbody", chits.items, [
+      { key: "chit_code" },
+      { key: "grade_cert_id" },
+      { key: "yard_slot" },
+      { key: "reason_code" },
+      { key: "printed_at" },
+    ]);
+
+    const checkForm = document.getElementById("sb-joint-check-form");
     const user = getUser();
+    if (checkForm && user.role === "writer") {
+      checkForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        const fd = new FormData(checkForm);
+        try {
+          await api("/api/mound/joint-check/register", {
+            method: "POST",
+            body: {
+              grade_cert_id: parseInt(fd.get("grade_cert_id"), 10),
+              yard_slot: fd.get("yard_slot"),
+              bell_rings: parseInt(fd.get("bell_rings"), 10),
+              foreman_signoff: fd.get("foreman_signoff") || "",
+              paint_dried: fd.get("paint_dried") === "on",
+              plan_chop: fd.get("plan_chop") === "on",
+              rest_day: fd.get("rest_day") === "on",
+            },
+          });
+          showAlert("sb-mound-alert", "联检牌已登记，灯色以服务端裁决为准", false);
+          pageMounds();
+        } catch (err) {
+          showAlert("sb-mound-alert", err.message, true);
+        }
+      });
+    }
+
+    const form = document.getElementById("sb-mound-form");
     if (form && user.role === "writer") {
       form.addEventListener("submit", async function (ev) {
         ev.preventDefault();
@@ -401,6 +486,7 @@
           pageMounds();
         } catch (err) {
           showAlert("sb-mound-alert", err.message, true);
+          pageMounds();
         }
       });
     }
